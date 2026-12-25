@@ -47,80 +47,9 @@
   function normalize(value) {
     return String(value ?? "")
       .normalize("NFKD")
-      .replace(/\p{M}/gu, "")
+      .replace(/[\u0300-\u036f]/g, "")
       .toLocaleLowerCase()
-      .replace(/[^\p{L}\p{N}]/gu, "");
-  }
-
-  // Collect every text value, including deeply nested Notion data.
-  function collectAllText(value, output = [], visited = new WeakSet()) {
-    if (value === null || value === undefined) {
-      return output;
-    }
-
-    if (typeof value === "string") {
-      output.push(value);
-      return output;
-    }
-
-    if (typeof value === "number" || typeof value === "boolean") {
-      output.push(String(value));
-      return output;
-    }
-
-    if (typeof value !== "object") {
-      return output;
-    }
-
-    if (visited.has(value)) {
-      return output;
-    }
-
-    visited.add(value);
-
-    if (Array.isArray(value)) {
-      for (const item of value) {
-        collectAllText(item, output, visited);
-      }
-      return output;
-    }
-
-    // Explicitly collect common Notion text fields.
-    if (typeof value.plain_text === "string") {
-      output.push(value.plain_text);
-    }
-
-    if (typeof value.content === "string") {
-      output.push(value.content);
-    }
-
-    if (typeof value.name === "string") {
-      output.push(value.name);
-    }
-
-    if (typeof value.title === "string") {
-      output.push(value.title);
-    }
-
-    if (typeof value.text === "string") {
-      output.push(value.text);
-    }
-
-    for (const [key, child] of Object.entries(value)) {
-      if (
-        key === "plain_text" ||
-        key === "content" ||
-        key === "name" ||
-        key === "title" ||
-        key === "text"
-      ) {
-        continue;
-      }
-
-      collectAllText(child, output, visited);
-    }
-
-    return output;
+      .replace(/[^a-z0-9]/g, "");
   }
 
   function propertyText(property) {
@@ -163,15 +92,9 @@
   }
 
   function getTitle(entry) {
-    const title = entry.title || entry.properties?.GO
-      ? (
-          entry.title ||
-          propertyText(entry.properties?.GO) ||
-          "Untitled GO"
-        )
+    return entry.title && entry.title !== "Untitled "
+      ? entry.title.trim()
       : "Untitled GO";
-
-    return String(title).trim() || "Untitled GO";
   }
 
   function getNote(entry) {
@@ -182,10 +105,9 @@
     return propertyText(entry.properties?.Status).trim();
   }
 
-  // Each GO gets its own complete searchable text index.
+  // Search GO names only.
   function makeSearchable(entry) {
-    const collected = collectAllText(entry);
-    return normalize(collected.join(" "));
+    return normalize(getTitle(entry));
   }
 
   function sortAlphabetically(entries) {
@@ -197,36 +119,16 @@
     );
   }
 
-  // Find all four masterlist databases.
-  function buildCategories(data) {
-    const blocks = data.blocks || [];
-
-    for (const block of blocks) {
-      if (
-        block.type === "child_database" &&
-        block.database &&
-        CATEGORY_ORDER.includes(block.database.title)
-      ) {
-        categories[block.database.title] = block.database;
-      }
-    }
-  }
-
-  // Build an index from every GO, including all nested content.
   function buildIndex() {
-    allEntries = [];
-
-    for (const category of CATEGORY_ORDER) {
+    allEntries = CATEGORY_ORDER.flatMap(category => {
       const entries = categories[category]?.entries || [];
 
-      for (const entry of entries) {
-        allEntries.push({
-          ...entry,
-          _category: category,
-          _search: makeSearchable(entry)
-        });
-      }
-    }
+      return entries.map(entry => ({
+        ...entry,
+        _category: category,
+        _search: makeSearchable(entry)
+      }));
+    });
   }
 
   function createSummary() {
@@ -290,8 +192,7 @@
           const title = removeEmojis(getTitle(entry));
           const note = removeEmojis(getNote(entry));
           const status = removeEmojis(getStatus(entry));
-          const category =
-            CATEGORY_LABELS[entry._category] || entry._category;
+          const category = CATEGORY_LABELS[entry._category] || entry._category;
 
           const openUrl =
             `${MAIN_SITE}?id=${encodeURIComponent(entry.id)}`;
@@ -363,7 +264,21 @@
       return response.json();
     })
     .then(data => {
-      buildCategories(data);
+      const blocks = data.blocks || [];
+
+      for (const block of blocks) {
+        if (
+          block.type === "child_database" &&
+          block.database
+        ) {
+          const title = block.database.title;
+
+          if (CATEGORY_ORDER.includes(title)) {
+            categories[title] = block.database;
+          }
+        }
+      }
+
       buildIndex();
       updateTabs();
       renderCards();
