@@ -1,0 +1,54 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#ffffff">
+  <title>Leelee's Archive — Masterlist</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  <main class="masterlist">
+
+    <header class="site-header">
+      <a class="home-link" href="https://n01likehwa.github.io/Leelee-s-archive/">
+        Leelee's Archive
+      </a>
+      <p class="subtitle">ATEEZ Group Order Archive</p>
+    </header>
+
+    <section class="masterlist-section">
+
+      <nav class="category-tabs" aria-label="GO categories">
+        <button class="category-tab active" data-category="GH6">GH6</button>
+        <button class="category-tab" data-category="Ongoing">Misc ongoing</button>
+        <button class="category-tab" data-category="Kaddy">Kaddy batches</button>
+        <button class="category-tab" data-category="Done">Finished</button>
+      </nav>
+
+      <div class="search-container">
+        <input
+          id="searchInput"
+          type="search"
+          placeholder="Search group orders..."
+          autocomplete="off"
+        >
+      </div>
+
+      <div id="masterlist" aria-live="polite">
+        <p class="loading-message">Loading masterlist...</p>
+      </div>
+
+    </section>
+
+    <footer class="site-footer">
+      <p>Leelee's Archive</p>
+    </footer>
+
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>
