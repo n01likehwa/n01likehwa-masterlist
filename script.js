@@ -2,7 +2,6 @@
 (() => {
   "use strict";
 
-  // Read the existing Notion sync from your original repository.
   const DATA_URL =
     "https://raw.githubusercontent.com/n01likehwa/Leelee-s-archive/main/data/notion_structure.json";
 
@@ -25,8 +24,8 @@
   let categories = {};
   let activeCategory = "GH6";
   let searchTerm = "";
+  let allEntries = [];
 
-  // Safely display text from Notion.
   function escapeHtml(value) {
     return String(value ?? "").replace(/[&<>"']/g, char => ({
       "&": "&amp;",
@@ -37,13 +36,55 @@
     }[char]));
   }
 
-  // Remove emojis from the overview only.
   function removeEmojis(value) {
     return String(value ?? "")
       .replace(/\p{Extended_Pictographic}/gu, "")
       .replace(/[\uFE0E\uFE0F\u200D]/g, "")
       .replace(/\s{2,}/g, " ")
       .trim();
+  }
+
+  // Convert text into a consistent searchable format.
+  function normalize(value) {
+    return String(value ?? "")
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLocaleLowerCase()
+      .replace(/[^a-z0-9]/g, "");
+  }
+
+  // Recursively collect every string in a Notion record.
+  // This includes nested databases, table rows, properties,
+  // rich text, page content, and child blocks.
+  function collectAllText(value, output = []) {
+    if (value === null || value === undefined) {
+      return output;
+    }
+
+    if (typeof value === "string") {
+      output.push(value);
+      return output;
+    }
+
+    if (typeof value === "number" || typeof value === "boolean") {
+      output.push(String(value));
+      return output;
+    }
+
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        collectAllText(item, output);
+      }
+      return output;
+    }
+
+    if (typeof value === "object") {
+      for (const child of Object.values(value)) {
+        collectAllText(child, output);
+      }
+    }
+
+    return output;
   }
 
   function propertyText(property) {
@@ -85,29 +126,6 @@
     return "";
   }
 
-  // Collect text from nested Notion content for searching.
-  function deepText(value, output = []) {
-    if (value == null) return output;
-
-    if (typeof value === "string") {
-      output.push(value);
-      return output;
-    }
-
-    if (typeof value !== "object") return output;
-
-    if (Array.isArray(value)) {
-      value.forEach(item => deepText(item, output));
-      return output;
-    }
-
-    Object.values(value).forEach(child => {
-      deepText(child, output);
-    });
-
-    return output;
-  }
-
   function getTitle(entry) {
     return entry.title && entry.title !== "Untitled "
       ? entry.title.trim()
@@ -122,14 +140,10 @@
     return propertyText(entry.properties?.Status).trim();
   }
 
+  // Build a searchable index from the WHOLE GO record.
   function makeSearchable(entry) {
-    return [
-      entry.title || "",
-      ...deepText(entry.properties),
-      ...deepText(entry.content)
-    ]
-      .join(" ")
-      .toLocaleLowerCase();
+    const collected = collectAllText(entry);
+    return normalize(collected.join(" "));
   }
 
   function sortAlphabetically(entries) {
@@ -141,14 +155,16 @@
     );
   }
 
-  function getAllEntries() {
-    return CATEGORY_ORDER.flatMap(category =>
-      (categories[category]?.entries || []).map(entry => ({
+  function buildIndex() {
+    allEntries = CATEGORY_ORDER.flatMap(category => {
+      const entries = categories[category]?.entries || [];
+
+      return entries.map(entry => ({
         ...entry,
         _category: category,
         _search: makeSearchable(entry)
-      }))
-    );
+      }));
+    });
   }
 
   function createSummary() {
@@ -176,11 +192,23 @@
 
   function renderCards() {
     const summary = createSummary();
-    const allEntries = getAllEntries();
 
-    const filteredEntries = searchTerm
-      ? allEntries.filter(entry => entry._search.includes(searchTerm))
-      : allEntries.filter(entry => entry._category === activeCategory);
+    let filteredEntries;
+
+    if (searchTerm) {
+      const searchWords = searchTerm
+        .split(/\s+/)
+        .map(normalize)
+        .filter(Boolean);
+
+      filteredEntries = allEntries.filter(entry =>
+        searchWords.every(word => entry._search.includes(word))
+      );
+    } else {
+      filteredEntries = allEntries.filter(
+        entry => entry._category === activeCategory
+      );
+    }
 
     const visibleEntries = sortAlphabetically(filteredEntries);
 
@@ -254,17 +282,16 @@
   });
 
   searchInput.addEventListener("input", () => {
-    searchTerm = searchInput.value.trim().toLocaleLowerCase();
+    searchTerm = searchInput.value.trim();
 
     updateTabs();
     renderCards();
   });
 
-  // Load the existing Notion data.
   masterlist.innerHTML =
     '<p class="masterlist-loading">Loading masterlist...</p>';
 
-  fetch(DATA_URL)
+  fetch(DATA_URL + "?v=" + Date.now())
     .then(response => {
       if (!response.ok) {
         throw new Error("Could not load Notion data.");
@@ -275,7 +302,7 @@
     .then(data => {
       const blocks = data.blocks || [];
 
-      blocks.forEach(block => {
+      for (const block of blocks) {
         if (
           block.type === "child_database" &&
           block.database
@@ -286,8 +313,9 @@
             categories[title] = block.database;
           }
         }
-      });
+      }
 
+      buildIndex();
       updateTabs();
       renderCards();
     })
@@ -301,8 +329,7 @@
         </p>
       `;
 
-      const summary = createSummary();
-      summary.textContent = "";
+      createSummary().textContent = "";
     });
 
 })();
